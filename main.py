@@ -16,7 +16,10 @@ from Crypto.Cipher import AES
 from Crypto.Util.Padding import pad, unpad
 from Crypto.Random import get_random_bytes
 import string
+import gzip
+import json
 
+f
 
 
 logging.basicConfig(
@@ -2509,6 +2512,81 @@ def get_folders():
         return Response(status=205)
         
     return jsonify(output_data)
+
+
+
+def build_folder_bundle(node, bundle, key_override=None):
+    folder_key = key_override if key_override is not None else str(node.get("id") or "root")
+    children = []
+    bundle[folder_key] = children
+
+    for item in node.get("items", []):
+        item_type = item.get("type")
+        raw_id = item.get("id")
+        if raw_id is None or item_type not in ("folder", "file"):
+            continue
+
+        item_id = str(raw_id)
+        name = (item.get("name") or "Unnamed").strip()
+
+        if item_type == "folder":
+            entry = {
+                "id": item_id,
+                "name": name,
+                "type": "folder"
+            }
+            logo = (item.get("logo") or item.get("icon") or "").strip()
+            if logo:
+                entry["logo"] = logo
+            children.append(entry)
+            build_folder_bundle(item, bundle, key_override=item_id)
+        else:
+            entry = {
+                "id": item_id,
+                "name": name,
+                "type": "file"
+            }
+            details = (item.get("description") or item.get("caption") or "").strip()
+            if details:
+                entry["details"] = details
+
+            file_url = (item.get("file_url") or "").strip()
+            if file_url:
+                entry["url"] = file_url
+            else:
+                entry["open_url"] = f"https://t.me/Rajasthan_UniversityBot?start={item_id}"
+
+            children.append(entry)
+
+
+@app.route("/api/folders/all", methods=["GET"])
+def get_all_folders():
+    try:
+        resp = requests.get(DATA_URL, timeout=15)
+        resp.raise_for_status()
+        raw_data = resp.json()
+    except Exception:
+        return jsonify({"error": "Failed to fetch data from source"}), 500
+
+    root_node = raw_data.get("data", {})
+    if not root_node:
+        return Response(status=205)
+
+    bundle = {}
+    build_folder_bundle(root_node, bundle, key_override="root")
+
+    payload = json.dumps(bundle, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    accept_encoding = request.headers.get("Accept-Encoding", "").lower()
+
+    if "gzip" in accept_encoding:
+        compressed = gzip.compress(payload, compresslevel=6)
+        response = Response(compressed, status=200, mimetype="application/json")
+        response.headers["Content-Encoding"] = "gzip"
+        response.headers["Vary"] = "Accept-Encoding"
+        response.headers["Content-Length"] = str(len(compressed))
+        return response
+
+    return Response(payload, status=200, mimetype="application/json")
 
 """
 @app.route('/api/folders', methods=['GET'])
