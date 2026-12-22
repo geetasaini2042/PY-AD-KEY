@@ -19,7 +19,6 @@ import string
 import gzip
 import json
 
-f
 
 
 logging.basicConfig(
