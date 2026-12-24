@@ -2514,8 +2514,6 @@ def get_folders():
 
 
 ROOT_FOLDER_ID = "cee134187c1f"
-
-
 def _has_md_extension(value):
     if not value:
         return False
@@ -2535,7 +2533,8 @@ def _strip_md_extension(name):
 
 
 def _is_markdown_item(item, item_type, file_url, name):
-    if item_type in ("md", "markdown"):
+    sub_type = str(item.get("sub_type") or "").strip().lower()
+    if item_type in ("md", "markdown") or sub_type in ("md", "markdown"):
         return True
     if (item.get("md_url") or "").strip():
         return True
@@ -2566,6 +2565,7 @@ def build_folder_bundle(node, bundle, key_override=None):
 
     for item in node.get("items", []):
         item_type = str(item.get("type") or "").strip().lower()
+        sub_type = str(item.get("sub_type") or "").strip().lower()
         raw_id = item.get("id")
         if raw_id is None or item_type not in ("folder", "file", "md", "markdown"):
             continue
@@ -2598,7 +2598,7 @@ def build_folder_bundle(node, bundle, key_override=None):
             entry = {
                 "id": item_id,
                 "name": display_name,
-                "type": "md" if is_md else "file"
+                "type": "md" if is_md else ("md" if sub_type in ("md", "markdown") else "file")
             }
 
             details = (item.get("description") or item.get("caption") or "").strip()
