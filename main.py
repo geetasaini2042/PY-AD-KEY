@@ -2516,11 +2516,43 @@ def get_folders():
 ROOT_FOLDER_ID = "cee134187c1f"
 
 
+def _has_md_extension(value):
+    if not value:
+        return False
+    clean = str(value).strip().split("?", 1)[0].split("#", 1)[0].lower()
+    return clean.endswith(".md") or clean.endswith(".markdown")
+
+
+def _strip_md_extension(name):
+    lower = name.lower()
+    if lower.endswith(".markdown"):
+        cleaned = name[:-9].strip()
+    elif lower.endswith(".md"):
+        cleaned = name[:-3].strip()
+    else:
+        cleaned = name
+    return cleaned or "Unnamed"
+
+
+def _is_markdown_item(item, item_type, file_url, name):
+    if item_type in ("md", "markdown"):
+        return True
+    if (item.get("md_url") or "").strip():
+        return True
+    fmt = str(item.get("format") or item.get("file_type") or item.get("ext") or "").strip().lower()
+    if fmt in ("md", "markdown", ".md"):
+        return True
+    mime = str(item.get("mime_type") or item.get("content_type") or "").strip().lower()
+    if "markdown" in mime:
+        return True
+    return _has_md_extension(file_url) or _has_md_extension(name)
+
+
 def find_folder(current_node, target_id):
     if str(current_node.get("id")) == str(target_id):
         return current_node
     for item in current_node.get("items", []):
-        if item.get("type") == "folder":
+        if str(item.get("type") or "").strip().lower() == "folder":
             result = find_folder(item, target_id)
             if result:
                 return result
@@ -2533,9 +2565,9 @@ def build_folder_bundle(node, bundle, key_override=None):
     bundle[folder_key] = children
 
     for item in node.get("items", []):
-        item_type = item.get("type")
+        item_type = str(item.get("type") or "").strip().lower()
         raw_id = item.get("id")
-        if raw_id is None or item_type not in ("folder", "file"):
+        if raw_id is None or item_type not in ("folder", "file", "md", "markdown"):
             continue
 
         item_id = str(raw_id)
@@ -2553,16 +2585,26 @@ def build_folder_bundle(node, bundle, key_override=None):
             children.append(entry)
             build_folder_bundle(item, bundle, key_override=item_id)
         else:
+            file_url = (
+                item.get("md_url")
+                or item.get("file_url")
+                or item.get("url")
+                or ""
+            ).strip()
+
+            is_md = _is_markdown_item(item, item_type, file_url, name)
+            display_name = _strip_md_extension(name) if is_md else name
+
             entry = {
                 "id": item_id,
-                "name": name,
-                "type": "file"
+                "name": display_name,
+                "type": "md" if is_md else "file"
             }
+
             details = (item.get("description") or item.get("caption") or "").strip()
             if details:
                 entry["details"] = details
 
-            file_url = (item.get("file_url") or "").strip()
             if file_url:
                 entry["url"] = file_url
             else:
