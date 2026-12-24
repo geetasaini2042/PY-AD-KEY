@@ -2514,22 +2514,29 @@ def get_folders():
 
 
 ROOT_FOLDER_ID = "cee134187c1f"
-def _has_md_extension(value):
+
+def _has_extension(value, extensions):
     if not value:
         return False
     clean = str(value).strip().split("?", 1)[0].split("#", 1)[0].lower()
-    return clean.endswith(".md") or clean.endswith(".markdown")
-
-
-def _strip_md_extension(name):
+    return clean.endswith(extensions)
+def _strip_doc_extension(name):
     lower = name.lower()
-    if lower.endswith(".markdown"):
-        cleaned = name[:-9].strip()
-    elif lower.endswith(".md"):
-        cleaned = name[:-3].strip()
-    else:
-        cleaned = name
-    return cleaned or "Unnamed"
+    for ext in (".markdown", ".king", ".zip", ".md"):
+        if lower.endswith(ext):
+            cleaned = name[:-len(ext)].strip()
+            return cleaned or "Unnamed"
+    return name or "Unnamed"
+
+
+def _is_king_item(item, item_type, file_url, name):
+    sub_type = str(item.get("sub_type") or "").strip().lower()
+    if item_type in ("king", "zip") or sub_type in ("king", "zip"):
+        return True
+    fmt = str(item.get("format") or item.get("file_type") or item.get("ext") or "").strip().lower()
+    if fmt in ("king", ".king", "zip", ".zip"):
+        return True
+    return _has_extension(file_url, (".king", ".zip")) or _has_extension(name, (".king", ".zip"))
 
 
 def _is_markdown_item(item, item_type, file_url, name):
@@ -2544,7 +2551,7 @@ def _is_markdown_item(item, item_type, file_url, name):
     mime = str(item.get("mime_type") or item.get("content_type") or "").strip().lower()
     if "markdown" in mime:
         return True
-    return _has_md_extension(file_url) or _has_md_extension(name)
+    return _has_extension(file_url, (".md", ".markdown")) or _has_extension(name, (".md", ".markdown"))
 
 
 def find_folder(current_node, target_id):
@@ -2565,9 +2572,8 @@ def build_folder_bundle(node, bundle, key_override=None):
 
     for item in node.get("items", []):
         item_type = str(item.get("type") or "").strip().lower()
-        sub_type = str(item.get("sub_type") or "").strip().lower()
         raw_id = item.get("id")
-        if raw_id is None or item_type not in ("folder", "file", "md", "markdown"):
+        if raw_id is None or item_type not in ("folder", "file", "md", "markdown", "king", "zip"):
             continue
 
         item_id = str(raw_id)
@@ -2592,13 +2598,23 @@ def build_folder_bundle(node, bundle, key_override=None):
                 or ""
             ).strip()
 
-            is_md = _is_markdown_item(item, item_type, file_url, name)
-            display_name = _strip_md_extension(name) if is_md else name
+            is_king = _is_king_item(item, item_type, file_url, name)
+            is_md = (not is_king) and _is_markdown_item(item, item_type, file_url, name)
+
+            if is_king:
+                resolved_type = "king"
+                display_name = _strip_doc_extension(name)
+            elif is_md:
+                resolved_type = "md"
+                display_name = _strip_doc_extension(name)
+            else:
+                resolved_type = "file"
+                display_name = name
 
             entry = {
                 "id": item_id,
                 "name": display_name,
-                "type": "md" if is_md else ("md" if sub_type in ("md", "markdown") else "file")
+                "type": resolved_type
             }
 
             details = (item.get("description") or item.get("caption") or "").strip()
@@ -2642,6 +2658,7 @@ def get_all_folders():
         return response
 
     return Response(payload, status=200, mimetype="application/json")
+
 
 @app.route('/api/subjects', methods=['GET'])
 def get_subjects():
